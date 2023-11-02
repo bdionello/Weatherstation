@@ -1,61 +1,119 @@
 #include "Arduino.h"
 #include <Wire.h>
 #include "heltec.h"
+#include <Adafruit_Sensor.h>
+#include <DHT.h>
+#include <DHT_U.h>
 
+
+//IRQ Prototypes
 void rainIRQ();
-
 void windSpeedIRQ();
 
-static char windDirPin = 12;
-static char windSpeedPin = 32;
-static char rainPin = 33;
-static char dhtPin = 13;
-static bool spdTrig = 0;
+//Pin defines
+#define windDirPin 36
+#define windSpeedPin 32
+#define rainPin 33
+#define dhtPin 13
+#define screenRefresh 5000
+#define debounceVal 200
+
+//DHT define
+#define DHTTYPE    DHT22
+
+DHT dhtSensor(dhtPin, DHTTYPE);
+
+//Static variables (File scope)
+volatile static int deBounce1 = 0;
+volatile static int deBounce2 = 0;
+volatile static int windTime = 0;
+volatile static int timeElapsed = 0;
+volatile static int rainCount = 0;
+volatile static int spdPulse = 0;
 
 void setup() {
+  //Heltec Setup
   Heltec.begin(true,false,true);
-  Heltec.display->setFont(ArialMT_Plain_16);
+  Heltec.display->setFont(ArialMT_Plain_10);
   Heltec.display->setTextAlignment(TEXT_ALIGN_LEFT);
 
+  //Digital Pin Setup
   pinMode(windSpeedPin,INPUT);
   pinMode(rainPin, INPUT);
   pinMode(dhtPin, INPUT);
+
+  //ADC Pin Setup
+  analogSetClockDiv(1);
+  analogSetAttenuation(ADC_11db);
   adcAttachPin(windDirPin);
-  analogSetClockDiv(255);
+
+
+  //DHT Setup
+  dhtSensor.begin();
+
+  //Interrupt Setup
   attachInterrupt(digitalPinToInterrupt(windSpeedPin), windSpeedIRQ, RISING);
   attachInterrupt(digitalPinToInterrupt(rainPin), rainIRQ, RISING);
   Serial.begin(115200);
 }
 
 void loop() {
-  int timeElapsed = millis();
-  int timeOld = millis();
+  //Variable declarations
+  float temperature = 0;
+  float humidity = 0;
+  float windSpd = 0;
+  int refreshTime = millis();
+  int windDir = 0;
+  double rainFall = 0;
+
+  //Set timers
+  timeElapsed = millis();
+  windTime = millis();
+
 while(1){
-  Heltec.display->clear();
-  if ((timeOld - timeElapsed) >= 1000){
-    spdTrig = 0;
-    timeElapsed = millis();
-    Serial.printf("ADC is %i\n",analogRead(windDirPin));
-    Heltec.display->drawString(0, 0, "ADC is: " + String(analogRead(windDirPin)));
+
+  Heltec.display->clear(); //Clears OLED display
+
+  if ((timeElapsed - refreshTime) >= screenRefresh){ //Refreshes OLED display based on screenRefresh define
+    refreshTime = millis();
+    windDir = analogRead(windDirPin);
+    windDir = map(windDir, 0, 4095, 0, 360); //Changes value from 0-4095 from ADC to 0-360 degrees.
+    windSpd = (spdPulse/2.0/(screenRefresh/1000.0)*0.7989); //Number of pulses within screenRefresh time. Two pulses = one rotation.
+    //Serial.printf("Wind dir is %i\n", windDir);
+    spdPulse = 0;
+    rainFall = rainCount*0.254; //Each count = 0.254 cm of rainfall.
+    humidity = dhtSensor.readHumidity();
+    temperature = dhtSensor.readTemperature();
+    //Serial.printf("speed is %.2f m/s\n", windSpd);
+
+    //Screen Updates
+    Heltec.display->drawString(0, 0, "Wind Speed is: " + String(windSpd) + "km/h");
+    Heltec.display->drawString(0, 12, "Wind Direction is: " + String(windDir) + "°");
+    Heltec.display->drawString(0, 24, "Temperature is: " + String(temperature) + "°C");
+    Heltec.display->drawString(0, 36, "Humidity is: " + String(humidity) + "%");
+    Heltec.display->drawString(0, 48, "Rainfall is: " + String(rainFall) + "cm");
     Heltec.display->display();
     //Serial.printf("Timer is %i \n", timeElapsed);
   }
-  timeOld = millis();
+
+  timeElapsed = millis();
 }
 }
 
 void rainIRQ(){
-  if (spdTrig == 0){
-  Serial.printf("Interrupt Triggered!");
+  if ((timeElapsed - deBounce1) >= debounceVal){ //Debounce time set by define
+    deBounce1 = timeElapsed;
+    rainCount ++;
+    //Serial.printf(" Rain Interrupt Triggered!");
   }
-  spdTrig = 1;
   return;
 }
 
 void windSpeedIRQ(){
-  if (spdTrig == 0){
-  Serial.printf("Interrupt Triggered!");
+  if ((timeElapsed - deBounce2) >= debounceVal){ //Debounce time set by define
+    deBounce2 = timeElapsed;
+    spdPulse++;
+    //Serial.printf("Wind Interrupt Triggered! Counter is %i \n", spdPulse);
   }
-  spdTrig = 1;
   return;
 }
