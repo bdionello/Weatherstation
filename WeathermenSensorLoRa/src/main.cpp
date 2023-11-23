@@ -29,7 +29,7 @@ CRC32 crc;                     // CRC class
 uint8_t msgCount = 0;          // count of outgoing messages
 DHT dhtSensor(dhtPin, DHTTYPE);// DHT Sensor Class
 struct __attribute__((packed)) weatherStruct {
-                              uint32_t package [6]; 
+                              uint32_t package [5]; 
                               uint32_t data_crc;     
                             }; // Data packet structure                                                        
 //Static variables (File scope)
@@ -94,8 +94,8 @@ void loop() {
   //Set timers
   timeElapsed = millis();
   windTime = millis();
-
   LoRa.receive(); // Activate continuous receiver mode
+  
   while(1){    
     Heltec.display->clear(); //Clears OLED display
     if ((timeElapsed - refreshTime) >= screenRefresh){           // Refreshes OLED display based on screenRefresh define
@@ -143,17 +143,23 @@ void loop() {
 }
 
 void sendMessage(weatherStruct outgoing) {
-  // for(int i=0; i<=4 ; i++){
-  //    Serial.printf("Package[%i] = %i\n", i, outgoing.package[i]);
-  //  }
+  for(int i=0; i<=4 ; i++){
+      Serial.printf("Package[%i] = %i\n", i, outgoing.package[i]);
+    }
+  Serial.printf("msgCount: %i \n", msgCount);
   LoRa.beginPacket();                   // start packet
   LoRa.write(remoteStationAddress);     // add destination address
   LoRa.write(localAddress);             // add sender address
   LoRa.write(msgCount);                 // add message ID
   LoRa.write(sizeof(outgoing));         // add payload length
   LoRa.write((uint8_t*)&outgoing, sizeof(outgoing)); // add payload                
-  LoRa.endPacket();                     // finish packet and send it
-  msgCount++;                           // increment message ID
+  if (LoRa.endPacket()){ // finish packet and send it
+    msgCount++; // increment message ID
+    Serial.printf("msg success\n");
+  return;
+  }           
+
+                            
 }
 
 void loRaOnReceiveInterrupt(int packetLength) {
