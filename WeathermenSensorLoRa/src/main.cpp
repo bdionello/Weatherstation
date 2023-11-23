@@ -116,15 +116,15 @@ void loop() {
       weatherstruct.package[5] = crc.calc();                     // Calculate CRC and attach to package
       crc.restart();                                             // Clear CRC function buffer
       // DEBUG
+      // weatherstruct.package[3] = 1234;
+      // weatherstruct.package[4] = 5678;   
       // for(int i=0; i<=4 ; i++){
       //    Serial.printf("Package[%i] = %i\n", i, weatherstruct.package[i]);
       //  }
-      //Serial.printf("Wind dir is %i\n", windDir);
-      //Serial.printf("humidity is %.2f m/s\n", humidity);
-      //Serial.printf("temperature is %.2f m/s\n", temperature);
-      //weatherstruct.package[3] = 1234;
-      //weatherstruct.package[4] = 5678;   
-      //Serial.printf("CRC = %u\n", weatherstruct.package[5]);  
+      // Serial.printf("Wind dir is %i\n", windDir);
+      // Serial.printf("humidity is %.2f m/s\n", humidity);
+      // Serial.printf("temperature is %.2f m/s\n", temperature);
+      // Serial.printf("CRC = %u\n", weatherstruct.package[5]);  
       //Screen Updates
       Heltec.display->drawString(0, 0, "Wind Speed is: " + String(windSpd) + "km/h");
       Heltec.display->drawString(0, 12, "Wind Direction is: " + String(windDir) + "°");
@@ -143,6 +143,9 @@ void loop() {
 }
 
 void sendMessage(weatherStruct outgoing) {
+  // for(int i=0; i<=4 ; i++){
+  //    Serial.printf("Package[%i] = %i\n", i, outgoing.package[i]);
+  //  }
   LoRa.beginPacket();                   // start packet
   LoRa.write(remoteStationAddress);     // add destination address
   LoRa.write(localAddress);             // add sender address
