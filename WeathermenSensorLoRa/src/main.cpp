@@ -15,7 +15,7 @@
 #define rainPin 33
 #define dhtPin 13
 #define screenRefresh 5000
-#define transmitInterval 3000
+#define transmitInterval 10000
 #define debounceVal 200
 // DHT define
 #define DHTTYPE DHT22
@@ -143,10 +143,10 @@ void loop() {
 }
 
 void sendMessage(weatherStruct outgoing) {
-  for(int i=0; i<=4 ; i++){
-      Serial.printf("data[%i] = %i\n", i, outgoing.data[i]);
-    }
-  Serial.printf("msgCount: %i \n", msgCount);
+  // for(int i=0; i<=4 ; i++){
+  //     Serial.printf("data[%i] = %i\n", i, outgoing.data[i]);
+  //   }
+  // Serial.printf("msgCount: %i \n", msgCount);
   LoRa.beginPacket();                   // start packet
   LoRa.write(remoteStationAddress);     // add destination address
   LoRa.write(localAddress);             // add sender address
@@ -155,11 +155,9 @@ void sendMessage(weatherStruct outgoing) {
   LoRa.write((uint8_t*)&outgoing, sizeof(outgoing)); // add payload                
   if (LoRa.endPacket()){ // finish packet and send it
     msgCount++; // increment message ID
-    Serial.printf("msg success\n");
+  // Serial.printf("msg success\n");
   return;
-  }           
-
-                            
+  }                        
 }
 
 void loRaOnReceiveInterrupt(int packetLength) {
