@@ -15,7 +15,7 @@
 #define rainPin 33
 #define dhtPin 13
 #define screenRefresh 5000
-#define transmitInterval 10000
+#define transmitInterval 3000
 #define debounceVal 200
 // DHT define
 #define DHTTYPE DHT22
@@ -29,7 +29,7 @@ CRC32 crc;                     // CRC class
 uint8_t msgCount = 0;          // count of outgoing messages
 DHT dhtSensor(dhtPin, DHTTYPE);// DHT Sensor Class
 struct __attribute__((packed)) weatherStruct {
-                              uint32_t package [5]; 
+                              uint32_t data [6]; 
                               uint32_t data_crc;     
                             }; // Data packet structure                                                        
 //Static variables (File scope)
@@ -101,38 +101,38 @@ void loop() {
     if ((timeElapsed - refreshTime) >= screenRefresh){           // Refreshes OLED display based on screenRefresh define
       refreshTime = millis();
       windDir = analogRead(windDirPin);
-      weatherstruct.package[0] = windDir;                        // Add windDir ADC value to package
+      weatherstruct.data[0] = windDir;                        // Add windDir ADC value to package
       windDir = map(windDir, 0, 4095, 0, 360);                   // Changes value from 0-4095 from ADC to 0-360 degrees.
       windSpd = (spdPulse/2.0/(screenRefresh/1000.0)*0.7989);    // Number of pulses within screenRefresh time. Two pulses = one rotation.
-      weatherstruct.package[1] = spdPulse;                       // Add Speed Pulse count value to package      
+      weatherstruct.data[1] = spdPulse;                       // Add Speed Pulse count value to package      
       spdPulse = 0;
-      weatherstruct.package[2] = rainCount;                      // Add Rain Count value to  package 
+      weatherstruct.data[2] = rainCount;                      // Add Rain Count value to  package 
       rainFall = rainCount*0.254;                                // Each count = 0.254 cm of rainfall.
       humidity = dhtSensor.readHumidity();
-      weatherstruct.package[3] = (uint32_t)(humidity*100.00);    // Conserve 2 decimals and cast to int, then add Humidity value to package
+      weatherstruct.data[3] = (uint32_t)(humidity*100.00);    // Conserve 2 decimals and cast to int, then add Humidity value to package
       temperature = dhtSensor.readTemperature();
-      weatherstruct.package[4] = (uint32_t)(temperature*100.00); // Conserve 2 decimals and cast to int, then add Temperature value to package
-      crc.add((uint8_t*)weatherstruct.package, 20);              // Add package to CRC function buffer
-      weatherstruct.package[5] = crc.calc();                     // Calculate CRC and attach to package
+      weatherstruct.data[4] = (uint32_t)(temperature*100.00); // Conserve 2 decimals and cast to int, then add Temperature value to package
+      crc.add((uint8_t*)weatherstruct.data, 20);              // Add package to CRC function buffer
+      weatherstruct.data[5] = crc.calc();                     // Calculate CRC and attach to package
       crc.restart();                                             // Clear CRC function buffer
       // DEBUG
-      // weatherstruct.package[3] = 1234;
-      // weatherstruct.package[4] = 5678;   
+      // weatherstruct.data[3] = 1234;
+      // weatherstruct.data[4] = 5678;   
       // for(int i=0; i<=4 ; i++){
-      //    Serial.printf("Package[%i] = %i\n", i, weatherstruct.package[i]);
+      //    Serial.printf("data[%i] = %i\n", i, weatherstruct.data[i]);
       //  }
       // Serial.printf("Wind dir is %i\n", windDir);
       // Serial.printf("humidity is %.2f m/s\n", humidity);
       // Serial.printf("temperature is %.2f m/s\n", temperature);
-      // Serial.printf("CRC = %u\n", weatherstruct.package[5]);  
-      //Screen Updates
+      // Serial.printf("CRC = %u\n", weatherstruct.data[5]);  
+      // Screen Updates
       Heltec.display->drawString(0, 0, "Wind Speed is: " + String(windSpd) + "km/h");
       Heltec.display->drawString(0, 12, "Wind Direction is: " + String(windDir) + "°");
       Heltec.display->drawString(0, 24, "Temperature is: " + String(temperature) + "°C");
       Heltec.display->drawString(0, 36, "Humidity is: " + String(humidity) + "%");
       Heltec.display->drawString(0, 48, "Rainfall is: " + String(rainFall) + "cm");
       Heltec.display->display();
-      //Serial.printf("Timer is %i \n", timeElapsed);
+      // Serial.printf("Timer is %i \n", timeElapsed);
     }
     if ((timeElapsed - transmitTime) >= transmitInterval){
       transmitTime = millis();
@@ -144,7 +144,7 @@ void loop() {
 
 void sendMessage(weatherStruct outgoing) {
   for(int i=0; i<=4 ; i++){
-      Serial.printf("Package[%i] = %i\n", i, outgoing.package[i]);
+      Serial.printf("data[%i] = %i\n", i, outgoing.data[i]);
     }
   Serial.printf("msgCount: %i \n", msgCount);
   LoRa.beginPacket();                   // start packet
