@@ -5,21 +5,19 @@
 #include "CRC32.h"
 
 /* -------- Defines  ---------- */
-#define localAddress 0x69           // address of this device
+#define localAddress 0x69         // address of this device
 #define remoteStationAddress 0x05 // Remote Station to accept from
+#define updateInterval 15000      //
 
-/* --------Global Variable Declarations ---------- */
-const int csPin = 18;          // LoRa radio chip select
-const int resetPin = 14;       // LoRa radio reset
-const int irqPin = 26;         // change for your board; must be a hardware interrupt pin
-String outgoing;              // outgoing message
-char payload[25];
-byte msgCount = 0;            // count of outgoing messages
-CRC32 crc; // CRC class
-
-
-long lastSendTime = 0;        // last send time
-int interval = 2000;          // interval between sends
+/* -------- Global Variable Declarations ---------- */
+const int csPin = 18;    // LoRa radio chip select
+const int resetPin = 14; // LoRa radio reset
+const int irqPin = 26;   // change for your board; must be a hardware interrupt pin
+int loraPacketLength = 0;
+int lastMsgID = 0;
+uint8_t msgCount = 0;    // count of outgoing messages
+CRC32 crc;               // CRC class
+volatile static int timeElapsed = 0;
 
 typedef struct {
                 uint8_t reciever_addr;
@@ -36,22 +34,15 @@ typedef struct {
                 uint32_t temp_int;                
                } __attribute__((packed)) packetData;
 
-// typedef struct{
-//                 packetHeader header;
-//                 packetData data;
-//               } __attribute__((packed)) weatherPacket;
-
 struct __attribute__((packed)) weatherStruct {
                                 packetHeader Header;
                                 packetData Data;
                                 uint32_t data_crc;     
-                              } weatherstruct;
-
+                              };
+ 
 /* -------- Function Prototypes ------------- */
-void sendMessage(String outgoing);
-void onReceive(int packetSize);
-void loRaOnReceiveInterrupt(int packetLength);
-  
+int onReceive(weatherStruct &packet);
+void loRaOnReceiveInterrupt(int packetLength);  
 
 void setup() {
   Serial.begin(115200);                   // initialize serial
@@ -63,90 +54,83 @@ void setup() {
     Serial.println("LoRa init failed. Check your connections.");
     while (true);                       // if failed, do nothing
   }
-  LoRa.onReceive(loRaOnReceiveInterrupt);
-  LoRa.receive();
+  LoRa.onReceive(loRaOnReceiveInterrupt); // Register receive interrupt callback
+  LoRa.receive(); // Enable continuous receive mode
   Serial.println("LoRa init succeeded.");
 }
 
-int loraPacketLength = 0;
-void loRaOnReceiveInterrupt(int packetLength) {
+void loop() {
+  bool newPacket = false;
+  weatherStruct weatherstruct;
+  int updateTime = millis();
+  timeElapsed = millis();
+
+  while (1) {
+    if ((timeElapsed - updateTime) >= updateInterval) {
+      // Do MQTT Stuff here     
+    }
+
+    if ( loraPacketLength > 0) {
+      if (onReceive(weatherstruct)) {
+        newPacket = false;
+      }
+      else {
+        newPacket = true;
+      }
+      loraPacketLength = 0; // be sure to reset this to 0
+    }
+  timeElapsed = millis();
+  }  
+}
+
+void loRaOnReceiveInterrupt(int packetLength) {  
   loraPacketLength = packetLength;
 }
 
-void loop() {
-  if (loraPacketLength > 0) {
-    Serial.println("LoRa: Receive packet");
-    Serial.println("RSSI: " + String(LoRa.packetRssi()));
-    Serial.println("Snr: " + String(LoRa.packetSnr()));
-    LoRa.readBytes((byte *)&weatherstruct, loraPacketLength);
-    Serial.println("Received from: 0x" + String(weatherstruct.Header.sender_addr, HEX));
-    Serial.println("Sent to: 0x" + String(weatherstruct.Header.reciever_addr, HEX));
-    Serial.println("Message ID: " + String(weatherstruct.Header.msg_id));
-    Serial.println("Message length: " + String(weatherstruct.Header.msg_len));
-    Serial.println("Direction: " + String(weatherstruct.Data.wind_dir_adc));
-    Serial.println("Speed: " + String(weatherstruct.Data.wind_spd_pulse));
-    Serial.println("Rain: " + String(weatherstruct.Data.rain_count));
-    Serial.println("Humidity: " + String(weatherstruct.Data.humidity_int));
-    Serial.println("Temp: " + String(weatherstruct.Data.temp_int));
-    Serial.println("CRC: " + String(weatherstruct.data_crc));
-    Serial.println();
-    loraPacketLength = 0; // be sure to reset this to 0
-    }
-  // if (millis() - lastSendTime > interval) {
-  //   String message = payload;   // send a message
-  //   String message = "Hello From Poopland";
-  //   sendMessage(message);
-  //   Serial.println("Sending: " + message);
-  //   lastSendTime = millis();            // timestamp the message
-  //   interval = random(2000) + 1000;    // 2-3 seconds
-  // }
-  // parse for a packet, and call onReceive with the result:
-  //onReceive(LoRa.parsePacket());
-}
-
-void sendMessage(String outgoing) {
-  LoRa.beginPacket();                   // start packet
-  LoRa.write(remoteStationAddress);              // add destination address
-  LoRa.write(localAddress);             // add sender address
-  LoRa.write(msgCount);                 // add message ID
-  LoRa.write(outgoing.length());        // add payload length
-  LoRa.print(outgoing);                 // add payload
-  LoRa.endPacket();                     // finish packet and send it
-  msgCount++;                           // increment message ID
-}
-
-void onReceive(int packetSize) {
-  if (packetSize == 0) return;          // if there's no packet, return
-
-  // read packet header bytes:
-  int recipient = LoRa.read();          // recipient address
-  byte sender = LoRa.read();            // sender address
-  byte incomingMsgId = LoRa.read();     // incoming msg ID
-  byte incomingLength = LoRa.read();    // incoming msg length
-  String incoming = "";
-
+int onReceive(weatherStruct &packet) {
+  weatherStruct tempPacket;
+  Serial.println("LoRa: Receive packet");
+  LoRa.readBytes((uint8_t *)&tempPacket, loraPacketLength);
+  String garbage;
   while (LoRa.available()) {
-    incoming += (char)LoRa.read();
+    garbage += (char)LoRa.read();
   }
+  crc.add((uint8_t*)&tempPacket.Data, sizeof(tempPacket.Data));
+  uint32_t myCRC = crc.calc();
+  crc.restart();
 
-  if (incomingLength != incoming.length()) {   // check length for error
+  if (tempPacket.data_crc != myCRC){
+    Serial.println("error: old CRC: " + String(myCRC) + " Does not match New CRC: " + String(tempPacket.data_crc));
+    return EXIT_FAILURE; 
+  }
+  if (tempPacket.Header.msg_len != (sizeof(tempPacket.Data) + 8)) {   // check length for error
     Serial.println("error: message length does not match length");
-    return;                             // skip rest of function
+    return EXIT_FAILURE;                             // skip rest of function
   }
-
+  if (tempPacket.Header.msg_id == lastMsgID) {       // check length for error
+    Serial.println("error: this is an old message, msgID: " + String(tempPacket.Header.msg_id));
+    return EXIT_FAILURE;                             // skip rest of function
+  }
   // if the recipient isn't this device or broadcast,
-  if (recipient != localAddress && recipient != 0xFF) {
+  if (tempPacket.Header.reciever_addr != localAddress && tempPacket.Header.reciever_addr != 0xFF) {
     Serial.println("This message is not for me.");
-    return;                             // skip rest of function
+    return EXIT_FAILURE;                             // skip rest of function
   }
 
-  // if message is for this device, or broadcast, print details:
-  Serial.println("Received from: 0x" + String(sender, HEX));
-  Serial.println("Sent to: 0x" + String(recipient, HEX));
-  Serial.println("Message ID: " + String(incomingMsgId));
-  Serial.println("Message length: " + String(incomingLength));
-  Serial.println("Message: " + incoming);
+  lastMsgID = tempPacket.Header.msg_id;
+  Serial.println("Received from: 0x" + String(tempPacket.Header.sender_addr, HEX));
+  Serial.println("Sent to: 0x" + String(tempPacket.Header.reciever_addr, HEX));
+  Serial.println("Message ID: " + String(tempPacket.Header.msg_id));
+  Serial.println("Message length: " + String(tempPacket.Header.msg_len));
+  Serial.println("Direction: " + String(tempPacket.Data.wind_dir_adc));
+  Serial.println("Speed: " + String(tempPacket.Data.wind_spd_pulse));
+  Serial.println("Rain: " + String(tempPacket.Data.rain_count));
+  Serial.println("Humidity: " + String(tempPacket.Data.humidity_int));
+  Serial.println("Temp: " + String(tempPacket.Data.temp_int));
+  Serial.println("CRC: " + String(tempPacket.data_crc));
   Serial.println("RSSI: " + String(LoRa.packetRssi()));
   Serial.println("Snr: " + String(LoRa.packetSnr()));
   Serial.println();
+  packet = tempPacket;
+  return EXIT_SUCCESS;  
 }
