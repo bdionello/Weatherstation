@@ -7,13 +7,12 @@
 /* -------- Defines  ---------- */
 #define localAddress 0x69         // address of this device
 #define remoteStationAddress 0x05 // Remote Station to accept from
-#define updateInterval 15000      //
+#define updateInterval (int)15000 // MQTT update interval
 
 /* -------- Global Variable Declarations ---------- */
 const int csPin = 18;    // LoRa radio chip select
 const int resetPin = 14; // LoRa radio reset
 const int irqPin = 26;   // change for your board; must be a hardware interrupt pin
-int loraPacketLength = 0;
 int lastMsgID = 0;
 uint8_t msgCount = 0;    // count of outgoing messages
 CRC32 crc;               // CRC class
@@ -41,7 +40,7 @@ struct __attribute__((packed)) weatherStruct {
                               };
  
 /* -------- Function Prototypes ------------- */
-int onReceive(weatherStruct &packet);
+int onReceive(int packetLength, weatherStruct &packet);
 void loRaOnReceiveInterrupt(int packetLength);  
 
 void setup() {
@@ -54,8 +53,6 @@ void setup() {
     Serial.println("LoRa init failed. Check your connections.");
     while (true);                       // if failed, do nothing
   }
-  LoRa.onReceive(loRaOnReceiveInterrupt); // Register receive interrupt callback
-  LoRa.receive(); // Enable continuous receive mode
   Serial.println("LoRa init succeeded.");
 }
 
@@ -65,32 +62,37 @@ void loop() {
   int updateTime = millis();
   timeElapsed = millis();
 
+  // Timing loop
   while (1) {
-    if ((timeElapsed - updateTime) >= updateInterval) {
-      // Do MQTT Stuff here     
-    }
+    if ((timeElapsed - updateTime >= updateInterval) && newPacket) {
+      updateTime = millis();
+      // Do MQTT Stuff here 
+      Serial.println("MQTT: Sending MQTT!");
 
-    if ( loraPacketLength > 0) {
-      if (onReceive(weatherstruct)) {
-        newPacket = false;
-      }
-      else {
-        newPacket = true;
-      }
-      loraPacketLength = 0; // be sure to reset this to 0
+      // Data Conversions and Debug
+      Serial.printf("Wind Direction = %i\n", map(weatherstruct.Data.wind_dir_adc, 0, 4095, 0, 360));
+      Serial.printf("Wind Speed = %f\n", (weatherstruct.Data.wind_spd_pulse/2.0/(updateInterval/1000.0)*0.7989));
+      Serial.printf("Rain Fall = %d\n", weatherstruct.Data.rain_count*0.254);
+      Serial.printf("Humidity = %f\n", weatherstruct.Data.humidity_int/100.00);
+      Serial.printf("Temperature = %f\n\n", weatherstruct.Data.temp_int/100.00);
+      newPacket = false; // If you successfully send the Mqtt msg, dont resend the same msg
+    }
+    // Check for new packet     
+    if (onReceive(LoRa.parsePacket(), weatherstruct)) { 
+      newPacket = false;
+    }
+    else {
+      newPacket = true;
     }
   timeElapsed = millis();
   }  
 }
 
-void loRaOnReceiveInterrupt(int packetLength) {  
-  loraPacketLength = packetLength;
-}
-
-int onReceive(weatherStruct &packet) {
+int onReceive(int packetLength, weatherStruct &packet) {
+  if ( packetLength == 0) return EXIT_FAILURE;
   weatherStruct tempPacket;
   Serial.println("LoRa: Receive packet");
-  LoRa.readBytes((uint8_t *)&tempPacket, loraPacketLength);
+  LoRa.readBytes((uint8_t *)&tempPacket, packetLength);
   String garbage;
   while (LoRa.available()) {
     garbage += (char)LoRa.read();
@@ -98,12 +100,11 @@ int onReceive(weatherStruct &packet) {
   crc.add((uint8_t*)&tempPacket.Data, sizeof(tempPacket.Data));
   uint32_t myCRC = crc.calc();
   crc.restart();
-
   if (tempPacket.data_crc != myCRC){
-    Serial.println("error: old CRC: " + String(myCRC) + " Does not match New CRC: " + String(tempPacket.data_crc));
+    Serial.println("error: Local CRC: " + String(myCRC) + " Does not match Received CRC: " + String(tempPacket.data_crc));
     return EXIT_FAILURE; 
   }
-  if (tempPacket.Header.msg_len != (sizeof(tempPacket.Data) + 8)) {   // check length for error
+  if (tempPacket.Header.msg_len != (sizeof(tempPacket.Header) + sizeof(tempPacket.Data) + sizeof(tempPacket.data_crc))) {   // check length for error
     Serial.println("error: message length does not match length");
     return EXIT_FAILURE;                             // skip rest of function
   }
@@ -115,9 +116,7 @@ int onReceive(weatherStruct &packet) {
   if (tempPacket.Header.reciever_addr != localAddress && tempPacket.Header.reciever_addr != 0xFF) {
     Serial.println("This message is not for me.");
     return EXIT_FAILURE;                             // skip rest of function
-  }
-
-  lastMsgID = tempPacket.Header.msg_id;
+  } 
   Serial.println("Received from: 0x" + String(tempPacket.Header.sender_addr, HEX));
   Serial.println("Sent to: 0x" + String(tempPacket.Header.reciever_addr, HEX));
   Serial.println("Message ID: " + String(tempPacket.Header.msg_id));
@@ -131,6 +130,8 @@ int onReceive(weatherStruct &packet) {
   Serial.println("RSSI: " + String(LoRa.packetRssi()));
   Serial.println("Snr: " + String(LoRa.packetSnr()));
   Serial.println();
+
+  lastMsgID = tempPacket.Header.msg_id;
   packet = tempPacket;
   return EXIT_SUCCESS;  
 }
