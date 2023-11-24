@@ -3,11 +3,12 @@
 #include <heltec.h>
 #include <Arduino.h>
 #include "CRC32.h"
+#include "EspMQTTClient.h"
 
 /* -------- Defines  ---------- */
 #define localAddress 0x69         // address of this device
 #define remoteStationAddress 0x05 // Remote Station to accept from
-#define updateInterval (int)15000 // MQTT update interval
+#define updateInterval (int)5000 // MQTT update interval, default 15000
 
 /* -------- Global Variable Declarations ---------- */
 const int csPin = 18;    // LoRa radio chip select
@@ -38,10 +39,30 @@ struct __attribute__((packed)) weatherStruct {
                                 packetData Data;
                                 uint32_t data_crc;     
                               };
+
+typedef struct {
+                float wind_dir;
+                float wind_spd;
+                float rain_count;
+                float humidity;
+                float temp;                
+               } __attribute__((packed)) mqttData;
  
+ EspMQTTClient client(
+  "WINTERSURFACE 4700",                        //added 204 SSID
+  "844[k9H7",    //added bakery password
+  "192.168.137.1",  // MQTT Broker server ip
+  // changed to hiveMQ ip
+  //"MQTTUsername",   // Can be omitted if not needed
+  //"MQTTPassword",   // Can be omitted if not needed
+  "EnviroSync",     // Client name that uniquely identify your device
+  1883              // The MQTT port, default to 1883. this line can be omittedx
+);
+
 /* -------- Function Prototypes ------------- */
 int onReceive(int packetLength, weatherStruct &packet);
 void loRaOnReceiveInterrupt(int packetLength);  
+int processPacket(mqttData *processed, weatherStruct raw);
 
 void setup() {
   Serial.begin(115200);                   // initialize serial
@@ -59,6 +80,7 @@ void setup() {
 void loop() {
   bool newPacket = false;
   weatherStruct weatherstruct;
+  mqttData mqttdata;
   int updateTime = millis();
   timeElapsed = millis();
 
@@ -67,14 +89,28 @@ void loop() {
     if ((timeElapsed - updateTime >= updateInterval) && newPacket) {
       updateTime = millis();
       // Do MQTT Stuff here 
+      processPacket(&mqttdata, weatherstruct);
       Serial.println("MQTT: Sending MQTT!");
-
+      char sensorBuffer[8]; 
+      dtostrf(mqttdata.humidity, 1, 2, sensorBuffer);
+      client.publish("envirosync/humidity", sensorBuffer);
+      dtostrf(mqttdata.rain_count, 1, 2, sensorBuffer);
+      client.publish("envirosync/rain_count", sensorBuffer);
+      dtostrf(mqttdata.temp, 1, 2, sensorBuffer);
+      client.publish("envirosync/temp", sensorBuffer);
+      dtostrf(mqttdata.wind_dir, 1, 2, sensorBuffer);
+      client.publish("envirosync/wind_dir", sensorBuffer);
+      dtostrf(mqttdata.wind_spd, 1, 2, sensorBuffer);
+      client.publish("envirosync/wind_spd", sensorBuffer);
+      
+      client.loop();
       // Data Conversions and Debug
-      Serial.printf("Wind Direction = %i\n", map(weatherstruct.Data.wind_dir_adc, 0, 4095, 0, 360));
-      Serial.printf("Wind Speed = %f\n", (weatherstruct.Data.wind_spd_pulse/2.0/(updateInterval/1000.0)*0.7989));
-      Serial.printf("Rain Fall = %d\n", weatherstruct.Data.rain_count*0.254);
-      Serial.printf("Humidity = %f\n", weatherstruct.Data.humidity_int/100.00);
-      Serial.printf("Temperature = %f\n\n", weatherstruct.Data.temp_int/100.00);
+
+      Serial.printf("Wind Direction = %f\n", mqttdata.wind_dir);
+      Serial.printf("Wind Speed = %f\n", mqttdata.wind_spd);
+      Serial.printf("Rain Fall = %f\n", mqttdata.rain_count);
+      Serial.printf("Humidity = %f\n", mqttdata.humidity);
+      Serial.printf("Temperature = %f\n\n", mqttdata.temp);
       newPacket = false; // If you successfully send the Mqtt msg, dont resend the same msg
     }
     // Check for new packet     
@@ -134,4 +170,36 @@ int onReceive(int packetLength, weatherStruct &packet) {
   lastMsgID = tempPacket.Header.msg_id;
   packet = tempPacket;
   return EXIT_SUCCESS;  
+}
+
+// This function is called once everything is connected (Wifi and MQTT)
+// WARNING : YOU MUST IMPLEMENT IT IF YOU USE EspMQTTClient
+void onConnectionEstablished()
+{
+  // Subscribe to "mytopic/test" and display received message to Serial
+  client.subscribe("envirosync/test", [](const String & payload) {
+    Serial.println(payload);
+  });
+
+    // Subscribe to "mytopic/oled" and display received message to Serial
+  client.subscribe("envirosync/oled", [](const String & payload) {
+    Serial.println(payload);
+  });
+
+  // Publish a message to "mytopic/test"
+  client.publish("envirosync/test", "This is a test message, so far so good"); // You can activate the retain flag by setting the third parameter to true
+
+  // Execute delayed instructions
+  client.executeDelayed(15 * 1000, []() {
+    client.publish("envirosync/test", "Test message number two");
+  });
+}
+
+int processPacket(mqttData *processed, weatherStruct raw){
+  processed->humidity = raw.Data.humidity_int/100.00;
+  processed->rain_count = raw.Data.rain_count*0.254;
+  processed->temp = raw.Data.temp_int/100.00;
+  processed->wind_dir = (float)(map(raw.Data.wind_dir_adc, 0, 4095, 0, 360));
+  processed->wind_spd = (raw.Data.wind_spd_pulse/2.0/(updateInterval/1000.0)*0.7989);
+  return 0;
 }
