@@ -15,7 +15,6 @@
 #define rainPin 33
 #define dhtPin 13
 #define screenRefresh 5000
-#define transmitInterval 10000
 #define debounceVal 200
 // DHT define
 #define DHTTYPE DHT22
@@ -111,13 +110,15 @@ void loop() {
       humidity = dhtSensor.readHumidity();
       weatherstruct.data[3] = (uint32_t)(humidity*100.00);    // Conserve 2 decimals and cast to int, then add Humidity value to package
       temperature = dhtSensor.readTemperature();
-      weatherstruct.data[4] = (uint32_t)(temperature*100.00); // Conserve 2 decimals and cast to int, then add Temperature value to package
+      //weatherstruct.data[4] = (int32_t)(temperature*100.00); // Conserve 2 decimals and cast to int, then add Temperature value to package
+      weatherstruct.data[4] = (int32_t)-5678;
       crc.add((uint8_t*)weatherstruct.data, 20);              // Add package to CRC function buffer
       weatherstruct.data[5] = crc.calc();                     // Calculate CRC and attach to package
       crc.restart();                                             // Clear CRC function buffer
+      sendMessage(weatherstruct);
       // DEBUG
       // weatherstruct.data[3] = 1234;
-      // weatherstruct.data[4] = 5678;   
+      // weatherstruct.data[4] = -5678;   
       // for(int i=0; i<=4 ; i++){
       //    Serial.printf("data[%i] = %i\n", i, weatherstruct.data[i]);
       //  }
@@ -133,10 +134,6 @@ void loop() {
       Heltec.display->drawString(0, 48, "Rainfall is: " + String(rainFall) + "cm");
       Heltec.display->display();
       // Serial.printf("Timer is %i \n", timeElapsed);
-    }
-    if ((timeElapsed - transmitTime) >= transmitInterval){
-      transmitTime = millis();
-      sendMessage(weatherstruct);
     }
     timeElapsed = millis();
   }
