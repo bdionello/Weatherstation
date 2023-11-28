@@ -8,7 +8,7 @@
 /* -------- Defines  ---------- */
 #define localAddress 0x69         // address of this device
 #define remoteStationAddress 0x05 // Remote Station to accept from
-#define updateInterval (int)5000 // MQTT update interval, default 15000
+#define updateInterval (int)5000 // MQTT update interval, default 5000
 
 /* -------- Global Variable Declarations ---------- */
 const int csPin = 18;    // LoRa radio chip select
@@ -31,7 +31,7 @@ typedef struct {
                 uint32_t wind_spd_pulse;
                 uint32_t rain_count;
                 uint32_t humidity_int;
-                uint32_t temp_int;                
+                int32_t temp_int;                
                } __attribute__((packed)) packetData;
 
 struct __attribute__((packed)) weatherStruct {
