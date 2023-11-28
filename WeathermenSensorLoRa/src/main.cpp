@@ -85,7 +85,6 @@ void loop() {
   float humidity = 0;
   float windSpd = 0;
   int refreshTime = millis();
-  int transmitTime = millis();
   int windDir = 0;
   double rainFall = 0;
   weatherStruct weatherstruct;
