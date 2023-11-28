@@ -109,8 +109,7 @@ void loop() {
       humidity = dhtSensor.readHumidity();
       weatherstruct.data[3] = (uint32_t)(humidity*100.00);    // Conserve 2 decimals and cast to int, then add Humidity value to package
       temperature = dhtSensor.readTemperature();
-      //weatherstruct.data[4] = (int32_t)(temperature*100.00); // Conserve 2 decimals and cast to int, then add Temperature value to package
-      weatherstruct.data[4] = (int32_t)-5678;
+      weatherstruct.data[4] = (int32_t)(temperature*100.00); // Conserve 2 decimals and cast to int, then add Temperature value to package
       crc.add((uint8_t*)weatherstruct.data, 20);              // Add package to CRC function buffer
       weatherstruct.data[5] = crc.calc();                     // Calculate CRC and attach to package
       crc.restart();                                             // Clear CRC function buffer
